@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>星布谷地 · 乐坊</title>
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ================= 顶部导航栏 ================= -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <img src="assets/logo.png" alt="星布谷地 · 乐坊" />
+        </div>
+        <div>
+          <div class="brand-title">星布谷地 · 乐坊</div>
+          <div class="brand-sub">MIDI 智能编排 · 双人精准合奏</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist">
+        <button class="nav-tab active" data-tab="workbench" id="tab-workbench">
+          🎼 编排工坊
+        </button>
+        <button class="nav-tab" data-tab="duet" id="tab-duet">
+          🤝 双人合奏
+          <span class="nav-badge" id="duet-unread-badge" style="display:none;">0</span>
+        </button>
+        <button class="nav-tab" data-tab="library" id="tab-library">
+          📚 本地曲库
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <button class="status-pill clickable" id="pill-peer" title="点击前往双人合奏并测速">
+          <span class="dot" id="pill-peer-dot"></span>
+          <span id="pill-peer-text">未连好友</span>
+        </button>
+        <button class="status-pill clickable" id="pill-admin" title="游戏以管理员运行时需管理员权限发送按键">
+          <span class="dot" id="pill-admin-dot"></span>
+          <span id="pill-admin-text">检测权限...</span>
+        </button>
+        <button class="status-pill clickable" id="pill-layout" title="进入布局编辑模式：拖拽排序、跨栏、调节栏宽与卡片大小并保存">
+          📐 布局
+        </button>
+        <button class="status-pill clickable" id="pill-logs" title="查看运行诊断日志、打开日志目录或一键复制排查信息">
+          <span class="dot" id="pill-logs-dot" style="display:none;"></span>
+          <span>📜 日志</span>
+        </button>
+        <button class="status-pill clickable" id="pill-ontop" title="切换窗口始终置顶">
+          📌 置顶
+        </button>
+      </div>
+    </header>
+
+    <!-- ================= 布局自定义工具条（编辑模式展开） ================= -->
+    <div class="layout-edit-bar" id="layout-edit-bar">
+      <div class="layout-bar-left">
+        <span class="tag sage">📐 布局编辑中</span>
+        <span class="layout-bar-tip" id="layout-bar-tip">拖拽卡片顶部手柄调整位置，拖动卡片底边调整大小</span>
+      </div>
+
+      <div class="layout-bar-controls" id="layout-wb-controls">
+        <label class="layout-slider-chip" title="调整编排工坊左栏宽度（也可直接拖动左右栏中间分隔条）">
+          <span>左栏宽</span>
+          <input type="range" id="range-wb-left-w" min="300" max="680" step="10" value="440" />
+          <span class="mono" id="val-wb-left-w">440px</span>
+        </label>
+        <button class="btn btn-sm" id="btn-wb-swap-cols" type="button" title="互换左右两栏中的全部卡片">⇄ 左右互换</button>
+        <button class="btn btn-sm" id="btn-wb-toggle-col" type="button" title="在双栏与单栏垂直布局之间切换">▤ 切换单栏</button>
+      </div>
+
+      <div class="layout-bar-controls" id="layout-duet-controls" style="display:none;">
+        <label class="layout-slider-chip" title="调整双人演出席左侧宽度占比">
+          <span>演出席左宽</span>
+          <input type="range" id="range-duet-stage-pct" min="30" max="70" step="2" value="50" />
+          <span class="mono" id="val-duet-stage-pct">50%</span>
+        </label>
+        <label class="layout-slider-chip" title="调整底部小纸条/日志区域左侧宽度占比">
+          <span>底部左宽</span>
+          <input type="range" id="range-duet-bottom-pct" min="30" max="70" step="2" value="50" />
+          <span class="mono" id="val-duet-bottom-pct">50%</span>
+        </label>
+      </div>
+
+      <div class="layout-bar-right">
+        <button class="btn btn-sm" id="btn-layout-reset" type="button">↺ 恢复本页默认</button>
+        <button class="btn btn-sm btn-primary" id="btn-layout-save" type="button">💾 保存并完成</button>
+      </div>
+    </div>
+
+    <!-- ================= 主内容区 ================= -->
+    <main class="main-body">
+
+      <!-- ============== TAB 1: 编排工坊 ============== -->
+      <section class="tab-view active" id="view-workbench">
+        <div class="workbench-grid" id="wb-grid">
+          <!-- 左栏：MIDI 选择、可视化小节裁剪与全部编排参数 -->
+          <div class="col-stack layout-dropzone" id="wb-col-left" data-zone-page="workbench" data-zone-name="left">
+            <!-- 1. 导入与曲目概览 -->
+            <div class="card layout-card" data-card-id="wb-source" data-card-title="🎵 乐谱来源">
+              <div class="card-header">
+                <div class="card-title">🎵 乐谱来源</div>
+                <span class="card-subtitle" id="wb-file-label">未加载 MIDI</span>
+              </div>
+
+              <div class="dropzone" id="midi-dropzone">
+                <div class="dropzone-title">点击选择或直接拖入 MIDI / 纯音频文件</div>
+                <div class="dropzone-sub">支持 .mid / .midi（推荐），也支持 .mp3 / .wav / .flac / .ogg / .m4a 纯音频提取（实验性）</div>
+              </div>
+
+              <div class="quick-midi-row">
+                <select class="select" id="quick-midi-select">
+                  <option value="">从本地曲库快速选择 MIDI 或纯音频（实验性）...</option>
+                </select>
+                <button class="btn btn-sm" id="btn-browse-midi">浏览...</button>
+              </div>
+
+              <div id="song-meta-area" style="display:none;">
+                <div class="meta-pills" id="song-meta-pills"></div>
+                <div class="borrow-banner" id="borrow-banner" style="display:none;"></div>
+              </div>
+            </div>
+
+            <!-- 2. 可视化小节分段条与裁剪 -->
+            <div class="card layout-card" data-card-id="wb-slice" data-card-title="✂️ 片段裁剪与小节条">
+              <div class="card-header">
+                <div class="card-title">✂️ 片段裁剪与小节条</div>
+                <span class="tag sage" id="slice-summary-tag">等待加载</span>
+              </div>
+
+              <div class="seg-group" id="seg-slice-mode" style="width:100%; justify-content:space-between;">
+                <button class="seg-btn active" data-mode="preset" data-preset="short">精华 ~40s</button>
+                <button class="seg-btn" data-mode="preset" data-preset="medium">主题 ~65s</button>
+                <button class="seg-btn" data-mode="preset" data-preset="full">全曲</button>
+                <button class="seg-btn" data-mode="bars">按小节</button>
+                <button class="seg-btn" data-mode="time">按时间</button>
+              </div>
+
+              <!-- 可视化小节条 -->
+              <div class="bar-strip-wrap" id="bar-strip-wrap" style="display:none;">
+                <div class="bar-strip-header">
+                  <span>点击任意小节设起点，再点另一小节设终点</span>
+                  <span id="bar-strip-range-hint" style="font-weight:700; color:var(--sage);"></span>
+                </div>
+                <div class="section-chips" id="section-chips"></div>
+                <div class="bar-strip" id="bar-strip"></div>
+              </div>
+
+              <!-- 精确小节 / 时间 / 最长秒数输入 -->
+              <div class="range-inputs-row" id="bars-inputs-row" style="display:none;">
+                <div>
+                  <label class="field-label">起始小节 (1-based)</label>
+                  <input class="input" type="number" min="1" id="input-bar-start" value="1" />
+                </div>
+                <div>
+                  <label class="field-label">结束小节</label>
+                  <input class="input" type="number" min="1" id="input-bar-end" value="16" />
+                </div>
+              </div>
+
+              <div class="range-inputs-row" id="time-inputs-row" style="display:none;">
+                <div>
+                  <label class="field-label">起始时间 (秒或 mm:ss)</label>
+                  <input class="input" type="text" id="input-time-start" placeholder="0:00" value="0:00" />
+                </div>
+                <div>
+                  <label class="field-label">结束时间 (秒或 mm:ss)</label>
+                  <input class="input" type="text" id="input-time-end" placeholder="0:45" value="0:45" />
+                </div>
+              </div>
+
+              <div style="margin-top:8px;" id="max-sec-row">
+                <label class="field-label">自定义最长秒数上限 (留空按上方预设自动对齐乐句尾)</label>
+                <input class="input" type="number" min="5" max="600" step="1" id="input-max-sec" placeholder="例如 45（留空不覆盖预设）" />
+              </div>
+            </div>
+
+            <!-- 3. 编排参数全集（按影响范围分区） -->
+            <div class="card layout-card" data-card-id="wb-params" data-card-title="🎛️ 编排与乐理参数">
+              <div class="card-header">
+                <div class="card-title">🎛️ 编排与乐理参数</div>
+                <span class="tag sage" id="param-inst-badge">双乐器合奏</span>
+              </div>
+
+              <!-- 区块 1：通用设置 -->
+              <div class="param-group">
+                <div class="param-group-head">
+                  <span class="param-group-title">🎼 通用设置</span>
+                  <span class="param-group-desc">同时作用于启用中的乐器</span>
+                </div>
+
+                <div style="margin-bottom:10px;">
+                  <label class="field-label">目标乐器（切换后同步联动下方设置与生成声部）</label>
+                  <div class="seg-group" id="seg-inst" style="width:100%; justify-content:space-between;">
+                    <button class="seg-btn active" data-inst="all" style="flex:1;">笛子 + 尤克里里</button>
+                    <button class="seg-btn" data-inst="flute" style="flex:1;">仅笛子</button>
+                    <button class="seg-btn" data-inst="uke" style="flex:1;">仅尤克里里</button>
+                  </div>
+                </div>
+
+                <div class="form-grid-2">
+                  <div>
+                    <label class="field-label" title="自动识别原曲主音；若识别有误可手动指定大调主音">原曲调性</label>
+                    <select class="select" id="select-tonic">
+                      <option value="auto">自动检测原曲调性</option>
+                      <option value="C">C 大调</option>
+                      <option value="C#">C# / Db 大调</option>
+                      <option value="D">D 大调</option>
+                      <option value="Eb">Eb / D# 大调</option>
+                      <option value="E">E 大调</option>
+                      <option value="F">F 大调</option>
+                      <option value="F#">F# / Gb 大调</option>
+                      <option value="G">G 大调</option>
+                      <option value="Ab">Ab / G# 大调</option>
+                      <option value="A">A 大调</option>
+                      <option value="Bb">Bb / A# 大调</option>
+                      <option value="B">B 大调</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" title="1.0 为原速；小于 1 变慢、大于 1 变快">演奏速度倍率</label>
+                    <input class="input" type="number" id="input-speed" min="0.4" max="2.5" step="0.05" value="1.0" />
+                  </div>
+                </div>
+
+                <div class="param-check-row">
+                  <label class="checkbox-row" id="wrap-auto-fit" title="自动尝试借用 F/G 大调白键指法降低笛子单八度折返，双乐器时笛子与尤克里里会同步移调">
+                    <input type="checkbox" id="chk-auto-fit" />
+                    <span>自动借调降折返</span>
+                  </label>
+                  <label class="checkbox-row" id="wrap-auto-modulate" title="遇到中途升调/转调的曲目时，自动分段跟踪当前主音，防止副歌跑调">
+                    <input type="checkbox" id="chk-auto-modulate" checked />
+                    <span>自动跟随转调</span>
+                  </label>
+                  <label class="checkbox-row" id="wrap-duet" title="双人合奏时让笛子与尤克里里共享同一个 0 秒起拍点，保留各自前奏留白（仅双乐器模式生效）">
+                    <input type="checkbox" id="chk-duet" checked />
+                    <span>合奏对齐起拍</span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- 区块 2：笛子编排 -->
+              <div class="param-group flute-group" id="group-flute-params">
+                <div class="param-group-head">
+                  <span class="param-group-title">🪈 笛子编排（主旋律 1~7）</span>
+                  <span class="param-group-desc">单八度 7 键旋律</span>
+                </div>
+
+                <div style="margin-bottom:9px;">
+                  <label class="field-label" title="决定笛子从 MIDI 的哪一条轨道提取主旋律">主旋律轨道来源</label>
+                  <select class="select" id="select-track">
+                    <option value="auto">自动识别主旋律轨</option>
+                    <option value="all">合并全部轨道提取</option>
+                  </select>
+                </div>
+
+                <div class="form-grid-2">
+                  <div>
+                    <label class="field-label">演奏模式</label>
+                    <div class="seg-group" id="seg-flute-mode" style="width:100%;">
+                      <button class="seg-btn active" data-poly="false" style="flex:1;">纯净主旋律</button>
+                      <button class="seg-btn" data-poly="true" style="flex:1;">复调多音</button>
+                    </div>
+                  </div>
+                  <div id="wrap-max-poly" style="display:none;">
+                    <label class="field-label">同时最多按键数</label>
+                    <input class="input" type="number" min="1" max="7" id="input-max-poly" value="4" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- 区块 3：尤克里里编排 -->
+              <div class="param-group uke-group" id="group-uke-params">
+                <div class="param-group-head">
+                  <span class="param-group-title">🎸 尤克里里编排（和弦伴奏）</span>
+                  <span class="param-group-desc">识别 7 种固定和弦并扫弦</span>
+                </div>
+
+                <div style="margin-bottom:9px;">
+                  <label class="field-label" title="决定尤克里里依据哪条轨道的音符来推断每小节和弦；多轨曲目可排除主旋律或指定左手/伴奏轨">和弦识别轨道来源</label>
+                  <select class="select" id="select-uke-track">
+                    <option value="all">全部轨道综合识别（推荐）</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label class="field-label">扫弦节奏风格</label>
+                  <select class="select" id="select-uke-style">
+                    <option value="pop">流行 / 民谣切分律动（pop）</option>
+                    <option value="change">换和弦轻扫 · 适合慢歌合奏（change）</option>
+                    <option value="half">每半小节稳定轻扫（half）</option>
+                    <option value="beat">每拍密集扫弦（beat）</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- 区块 4：高级参数（折叠） -->
+              <button class="collapsible-toggle" id="btn-toggle-adv" type="button">
+                <span style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span>⚙️ 高级参数（按键时长、过滤阈值、MIDI 通道）</span>
+                  <span class="tag sky" id="adv-multi-ch-badge" style="display:none;">检测到多通道</span>
+                </span>
+                <span id="adv-arrow">▾</span>
+              </button>
+
+              <div class="collapsible-body" id="adv-panel">
+                <div class="form-grid-3">
+                  <div>
+                    <label class="field-label" title="单轨合并提取笛子主旋律时，低于主旋律超过该半音数的低音会被过滤">单轨低音过滤</label>
+                    <input class="input" type="number" id="input-melody-gap" min="4" max="28" value="12" />
+                  </div>
+                  <div>
+                    <label class="field-label">起拍倒计时 (秒)</label>
+                    <input class="input" type="number" id="input-countdown" min="1" max="15" step="0.5" value="3" />
+                  </div>
+                  <div>
+                    <label class="field-label" title="复调模式下同一拍多个键的微错开时间">同拍错开 (ms)</label>
+                    <input class="input" type="number" id="input-chord-stagger" min="0" max="80" value="0" />
+                  </div>
+                  <div>
+                    <label class="field-label">最短按住 (ms)</label>
+                    <input class="input" type="number" id="input-min-press" min="15" max="150" value="35" />
+                  </div>
+                  <div>
+                    <label class="field-label">最长按住 (ms)</label>
+                    <input class="input" type="number" id="input-max-press" min="150" max="4000" value="2000" />
+                  </div>
+                  <div>
+                    <label class="field-label">重按间隙 (ms)</label>
+                    <input class="input" type="number" id="input-retrigger-gap" min="5" max="100" value="20" />
+                  </div>
+                </div>
+                <div style="margin-top:8px;">
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="chk-use-note-len" checked />
+                    <span>按乐谱实际时值长短按住（取消勾选则统一短按最短时长）</span>
+                  </label>
+                </div>
+
+                <!-- 低频 MIDI 通道过滤（单轨多通道曲目专用） -->
+                <div class="adv-channel-box" id="adv-channel-box">
+                  <div class="adv-channel-hint" id="adv-channel-hint">
+                    轨道是按乐器分轨，通道是单轨内区分乐器的信道编号；普通 MIDI 仅含 1 个通道，日常无需设置。
+                  </div>
+                  <div class="form-grid-2">
+                    <div id="wrap-ch-flute">
+                      <label class="field-label">笛子 MIDI 通道</label>
+                      <select class="select" id="select-channel">
+                        <option value="all">全部通道</option>
+                      </select>
+                    </div>
+                    <div id="wrap-ch-uke">
+                      <label class="field-label">尤克里里 MIDI 通道</label>
+                      <select class="select" id="select-uke-channel">
+                        <option value="all">全部通道</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 左右栏拖拽分隔条 -->
+          <div class="col-splitter" id="wb-col-splitter" title="按住左右拖动调整左栏宽度"></div>
+
+          <!-- 右栏：操作条、可视化编排时间轴、折返检查与微调、小节简谱表 -->
+          <div class="col-stack layout-dropzone" id="wb-col-right" data-zone-page="workbench" data-zone-name="right">
+            <!-- 1. 核心动作栏 -->
+            <div class="card layout-card" data-card-id="wb-toolbar" data-card-title="▶ 试听与演奏操作栏">
+              <div class="action-toolbar">
+                <div class="action-group">
+                  <div class="seg-group" id="seg-preview-mode">
+                    <button class="seg-btn active" data-pmode="duet">合奏试听</button>
+                    <button class="seg-btn" data-pmode="flute">仅笛子</button>
+                    <button class="seg-btn" data-pmode="uke">仅尤克里里</button>
+                  </div>
+                  <button class="btn btn-primary" id="btn-preview-toggle" disabled>▶ 试听编排</button>
+                </div>
+
+                <div class="action-group">
+                  <select class="select" id="select-solo-inst" style="width:112px;">
+                    <option value="flute">演奏：笛子</option>
+                    <option value="uke">演奏：尤克里里</option>
+                  </select>
+                  <button class="btn btn-honey" id="btn-play-solo" disabled title="无需导出文件，直接按倒计时向游戏发送按键">
+                    🎹 直接本机演奏
+                  </button>
+                  <label class="checkbox-row" title="走完整倒计时和节奏但不真实发送键盘按键">
+                    <input type="checkbox" id="chk-solo-dryrun" />
+                    <span>演练</span>
+                  </label>
+                </div>
+
+                <div class="action-group">
+                  <button class="btn btn-sky" id="btn-send-duet" disabled title="将当前编排声部载入双人合奏台，可一键推给好友">
+                    🤝 载入合奏台
+                  </button>
+                  <button class="btn btn-soft-sage" id="btn-open-text-score" disabled title="按小节生成纯按键/音调简谱并复制到剪贴板">
+                    📋 复制简谱
+                  </button>
+                  <button class="btn" id="btn-open-export" disabled>
+                    💾 导出 .ps1 / .bat
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. 可视化编排时间轴 (Mini Piano-Roll) -->
+            <div class="card roll-card layout-card" data-card-id="wb-roll" data-card-title="🌈 编排可视化时间轴">
+              <div class="card-header" style="margin-bottom:8px; flex-wrap:wrap;">
+                <div>
+                  <div class="card-title">🌈 编排可视化时间轴 <span class="tag sky" style="font-weight:600;">Ctrl+点击/右键编辑 · Shift+点击连选</span></div>
+                  <div class="card-subtitle" id="arranged-summary">请先在左侧选择或拖入一个 MIDI 文件</div>
+                </div>
+                <div class="roll-legend">
+                  <span><i class="legend-dot" style="background:#4a8c6f;"></i>正常笛音</span>
+                  <span><i class="legend-dot" style="background:#d45d4a;"></i>八度折返</span>
+                  <span><i class="legend-dot" style="background:#4b8ca3;"></i>微调/新增</span>
+                  <span><i class="legend-dot" style="background:#c48a47;"></i>尤克里里和弦</span>
+                </div>
+              </div>
+
+              <div class="roll-canvas-wrap" id="roll-canvas-wrap" title="左键点击跳转试听；空格键暂停/继续；放大后拖拽滑动；Ctrl+滚轮缩放；Ctrl+左键（或右键）点击笛音/和弦定位编辑；Shift+点击连选区间">
+                <canvas id="roll-canvas"></canvas>
+                <div class="roll-tooltip" id="roll-tooltip"></div>
+              </div>
+
+              <!-- 时间轴水平滑块（含全局播放头/选中音位置指示） -->
+              <div class="roll-scrollbar-row" id="roll-scrollbar-row">
+                <div class="roll-scrollbar-track" id="roll-scrollbar-track" title="拖动滑块、点击轨道或滚动滚轮可左右浏览整首时间轴">
+                  <div class="roll-sb-marker roll-sb-selected" id="roll-sb-selected"></div>
+                  <div class="roll-sb-marker roll-sb-playhead" id="roll-sb-playhead"></div>
+                  <div class="roll-scrollbar-thumb" id="roll-scrollbar-thumb">
+                    <span class="roll-thumb-grip" aria-hidden="true"></span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 播放控制、缩放与跟随控制栏 -->
+              <div class="roll-zoom-bar" id="roll-zoom-bar">
+                <div class="roll-zoom-left">
+                  <div class="roll-transport-group">
+                    <button type="button" class="btn btn-sm btn-soft-sage roll-play-btn" id="btn-roll-play-pause" disabled title="播放 / 暂停 / 继续时间轴试听（快捷键：空格 Space）">▶ 播放</button>
+                    <button type="button" class="btn btn-sm roll-stop-btn" id="btn-roll-stop" style="display:none;" title="停止试听并将播放头归零">■</button>
+                    <span class="tag roll-playhead-badge mono" id="roll-playhead-badge" style="display:none;">0:00 / 0:00</span>
+                  </div>
+                  <span class="roll-view-range mono" id="roll-view-range">0:00 ~ 0:00</span>
+                  <span class="roll-zoom-hint">空格暂停/继续 · Ctrl+滚轮缩放 · 拖拽滑动</span>
+                </div>
+                <div class="roll-zoom-controls">
+                  <label class="checkbox-row roll-follow-chk" title="放大试听或演奏时，播放头接近视野右侧自动翻页跟随">
+                    <input type="checkbox" id="chk-roll-follow" checked />
+                    <span>跟随播放</span>
+                  </label>
+                  <button type="button" class="btn btn-sm roll-zoom-btn" id="btn-roll-zoom-out" title="缩小时间轴">－</button>
+                  <input type="range" class="roll-zoom-slider" id="range-roll-zoom" min="0" max="100" step="1" value="0" title="拖动调节时间轴缩放倍率" />
+                  <button type="button" class="btn btn-sm roll-zoom-btn" id="btn-roll-zoom-in" title="放大时间轴">＋</button>
+                  <span class="tag roll-zoom-badge mono" id="roll-zoom-label">1.0×</span>
+                  <button type="button" class="btn btn-sm" id="btn-roll-zoom-fit" title="恢复 1× 全览视图">全览</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3. 折返检查器 + 双乐器逐音微调 / 添加音符 / 批量编辑 / 小节简谱表 -->
+            <div class="card layout-card" data-card-id="wb-inspector" data-card-title="🔍 逐音编辑与小节简谱">
+              <div class="inspector-tabs">
+                <div class="seg-group" id="seg-inspector">
+                  <button class="seg-btn active" data-itab="flute">🪈 笛子编辑</button>
+                  <button class="seg-btn" data-itab="uke">🎸 尤克里里编辑</button>
+                  <button class="seg-btn" data-itab="bars">📄 小节简谱</button>
+                </div>
+
+                <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;" id="inspector-controls">
+                  <div id="wrap-stats" style="display:flex; gap:5px; flex-wrap:wrap;"></div>
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="chk-only-issues" />
+                    <span id="lbl-only-issues">仅看折返与微调点</span>
+                  </label>
+                  <button type="button" class="btn btn-sm btn-soft-sage" id="btn-toggle-add-note" title="在当前声部新增音符或和弦">＋ 添加音符</button>
+                  <button type="button" class="btn btn-sm" id="btn-reset-overrides" style="display:none;">恢复默认</button>
+                </div>
+              </div>
+
+              <!-- 双乐器逐音微调与批量编辑面板 -->
+              <div id="panel-inspector-notes">
+                <!-- 新增音符折叠表单 -->
+                <div class="note-add-panel" id="note-add-panel" style="display:none;">
+                  <div class="note-add-head">
+                    <span class="note-add-title" id="note-add-title">＋ 添加笛子音符</span>
+                    <div class="note-add-keys" id="add-note-key-btns"></div>
+                  </div>
+                  <div class="note-add-fields">
+                    <label class="add-field">
+                      <span>插入位置</span>
+                      <select class="select select-xs" id="add-note-pos">
+                        <option value="after_sel">选中音之后</option>
+                        <option value="before_sel">选中音之前</option>
+                        <option value="playhead">当前播放头位置</option>
+                        <option value="start">曲首开头</option>
+                        <option value="end">曲末末尾</option>
+                        <option value="custom">自定义时间</option>
+                      </select>
+                    </label>
+                    <label class="add-field" id="wrap-add-time" title="不顺延模式下新音符出现的具体时间（秒，按当前速度换算）">
+                      <span>时间 (s)</span>
+                      <input class="input input-xs mono" type="number" id="add-note-time-sec" min="0" max="3600" step="0.05" value="0.00" />
+                    </label>
+                    <label class="add-field" title="新音符的按住持续时长（毫秒）">
+                      <span>按住 (ms)</span>
+                      <input class="input input-xs mono" type="number" id="add-note-dur" min="15" max="10000" step="10" value="240" />
+                    </label>
+                    <label class="add-field" id="wrap-add-gap" title="勾选「顺延后续音符」时，新音符松开后到下一音之间的空闲时长（毫秒）">
+                      <span>空闲 (ms)</span>
+                      <input class="input input-xs mono" type="number" id="add-note-gap" min="0" max="10000" step="10" value="60" />
+                    </label>
+                    <label class="checkbox-row add-shift-chk" title="不勾选：填补空隙不推后后续音符，保持与伴奏/合奏严格对齐；勾选：插入后把后续音符整体向后顺延">
+                      <input type="checkbox" id="chk-add-note-shift" />
+                      <span>顺延后续音符</span>
+                    </label>
+                    <div class="note-add-actions">
+                      <button type="button" class="btn btn-sm btn-primary" id="btn-confirm-add-note">✓ 确认添加</button>
+                      <button type="button" class="btn btn-sm" id="btn-cancel-add-note">取消</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 快捷键多选批量编辑条（选中 >= 2 项时展开） -->
+                <div class="note-batch-bar" id="note-batch-bar" style="display:none;">
+                  <div class="batch-row batch-row-head">
+                    <div class="batch-left">
+                      <span class="tag sky" id="batch-count-label">已选中 0 项</span>
+                      <button type="button" class="btn btn-xs" id="btn-batch-select-all">全选可见</button>
+                      <button type="button" class="btn btn-xs" id="btn-batch-invert">反选</button>
+                      <button type="button" class="btn btn-xs" id="btn-batch-clear">取消 (Esc)</button>
+                    </div>
+                    <div class="batch-right">
+                      <button type="button" class="btn btn-xs" id="btn-batch-skip">批量跳过</button>
+                      <button type="button" class="btn btn-xs" id="btn-batch-unskip">取消跳过</button>
+                      <button type="button" class="btn btn-xs" id="btn-batch-reset">恢复默认</button>
+                      <button type="button" class="btn btn-xs btn-danger" id="btn-batch-delete-added" style="display:none;">删除新增</button>
+                    </div>
+                  </div>
+                  <div class="batch-row batch-row-controls">
+                    <div class="batch-group">
+                      <span class="batch-lbl" id="batch-pitch-lbl">改音高</span>
+                      <div class="note-override-btns" id="batch-key-btns"></div>
+                      <button type="button" class="ov-btn batch-shift-btn" id="btn-batch-shift-down" title="所有选中项整体降一音级（最低停在 1 / C）">↓-1</button>
+                      <button type="button" class="ov-btn batch-shift-btn" id="btn-batch-shift-up" title="所有选中项整体升一音级（最高停在 7 / G7）">↑+1</button>
+                    </div>
+                    <div class="batch-group">
+                      <span class="batch-lbl">按住</span>
+                      <input class="ms-input batch-ms-input" type="number" id="batch-dur-val" step="10" placeholder="ms" title="输入目标时长或增减量（如 240、+50、-30）" />
+                      <button type="button" class="ov-btn batch-action-btn" id="btn-batch-dur-set" title="将所有选中项按住时长统一设为输入值">设为</button>
+                      <button type="button" class="ov-btn batch-action-btn" id="btn-batch-dur-delta" title="在各选中项原按住时长基础上增减输入值（支持负数）">增减</button>
+                    </div>
+                    <div class="batch-group">
+                      <span class="batch-lbl">空闲</span>
+                      <input class="ms-input batch-ms-input" type="number" id="batch-gap-val" step="10" placeholder="ms" title="输入目标空闲时长或增减量（如 60、+40、-20）" />
+                      <button type="button" class="ov-btn batch-action-btn" id="btn-batch-gap-set" title="将所有选中项后接空闲时长统一设为输入值">设为</button>
+                      <button type="button" class="ov-btn batch-action-btn" id="btn-batch-gap-delta" title="在各选中项当前空闲时长基础上增减输入值（支持负数）">增减</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="note-list" id="note-inspector-list">
+                  <div class="empty-hint">加载 MIDI 后，支持笛子与尤克里里逐音改键、跳过、编辑按住/空闲时长、添加音符与快捷键多选批量编辑</div>
+                </div>
+                <div class="inspector-shortcut-hint" id="inspector-shortcut-hint">
+                  快捷键多选：<b>Ctrl+点击</b> 逐个加选/减选 · <b>Shift+点击</b> 区间连选 · <b>Ctrl+A</b> 全选可见 · <b>Esc</b> 取消选择（时间轴同样支持 <b>Ctrl+点击/右键</b> 定位、<b>Shift+点击</b> 连选）
+                </div>
+              </div>
+
+              <!-- 小节简谱与和弦表格 -->
+              <div id="panel-inspector-bars" style="display:none;">
+                <div class="note-list" style="max-height:310px;">
+                  <table class="bar-table">
+                    <thead>
+                      <tr>
+                        <th style="width:68px;">小节</th>
+                        <th>笛子简谱 (1~7)</th>
+                        <th style="width:210px;">尤克里里和弦</th>
+                      </tr>
+                    </thead>
+                    <tbody id="bar-preview-tbody">
+                      <tr><td colspan="3" class="empty-hint">暂无编排数据</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============== TAB 2: 双人合奏 ============== -->
+      <section class="tab-view" id="view-duet">
+        <div class="duet-layout" id="duet-layout">
+          <!-- 1. 顶部区：联机配置栏 -->
+          <div class="duet-zone layout-dropzone" id="duet-zone-top" data-zone-page="duet" data-zone-name="top">
+            <div class="card layout-card" data-card-id="duet-conn" data-card-title="🌐 局域网 / ZeroTier 联机配置">
+            <div class="card-header">
+              <div class="card-title">🌐 局域网 / ZeroTier 双向联机</div>
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <button class="btn btn-sm" id="btn-toggle-ip-mask" type="button" title="切换显示或隐藏本机与好友 IP">👁 显示 IP</button>
+                <span class="tag" id="duet-rtt-badge">尚未测速</span>
+                <label class="checkbox-row">
+                  <input type="checkbox" id="chk-auto-ping" />
+                  <span>自动心跳刷新</span>
+                </label>
+                <label class="checkbox-row" title="任一方按 F8 中断演奏时同时通知好友停止">
+                  <input type="checkbox" id="chk-f8-both" checked />
+                  <span>F8 联动急停好友</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="conn-grid">
+              <div>
+                <label class="field-label">本机昵称</label>
+                <input class="input" type="text" id="sync-name" placeholder="我的昵称" />
+              </div>
+              <div>
+                <label class="field-label">好友 IP 地址（ZeroTier / 局域网，可附 :端口）</label>
+                <input class="input" type="password" id="sync-peer" placeholder="例如 192.168.x.x" autocomplete="off" />
+              </div>
+              <div>
+                <label class="field-label">本机端口</label>
+                <input class="input" type="number" id="sync-port" min="1024" max="65535" value="18765" />
+              </div>
+              <button class="btn btn-soft-sage" id="btn-save-sync">💾 保存联机配置</button>
+              <button class="btn btn-primary" id="btn-ping-peer">📡 测速连接</button>
+            </div>
+
+            <div class="ip-pills">
+              <span style="font-size:11.5px; color:var(--text-muted);">本机 IP（点击复制发给好友）：</span>
+              <div id="local-ip-list" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+            </div>
+            </div>
+          </div>
+
+          <!-- 实时倒计时与演奏进度横幅 -->
+          <div class="live-banner" id="duet-live-banner">
+            <div style="display:flex; align-items:center; gap:14px; flex:1; min-width:0;">
+              <div class="live-big-num" id="live-big-num">3.0s</div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-weight:700; font-size:13.5px; margin-bottom:5px;" id="live-banner-title">准备同步起拍，请切到游戏窗口...</div>
+                <div class="progress-track">
+                  <div class="progress-fill" id="live-progress-fill"></div>
+                </div>
+              </div>
+            </div>
+            <button class="btn btn-danger" id="btn-banner-stop">⛔ 立即停止 (F8)</button>
+          </div>
+
+          <!-- 2. 双人演出席 -->
+          <div class="stage-grid layout-dropzone" id="duet-zone-stage" data-zone-page="duet" data-zone-name="stage">
+            <!-- 我方演出席 -->
+            <div class="card performer-card layout-card" data-card-id="duet-my" data-card-title="🎻 我方演出席">
+              <div class="card-header" style="margin-bottom:4px;">
+                <div class="card-title">🎻 我方演出席</div>
+                <button class="btn btn-sm btn-soft-sage" id="btn-toggle-ready">○ 点击标记就绪</button>
+              </div>
+
+              <div class="performer-box" id="my-action-box">
+                <div class="performer-score-title" id="my-action-title">尚未绑定乐谱或脚本</div>
+                <div class="meta-pills" id="my-action-meta"></div>
+                <div class="duet-preview-bar" id="duet-preview-bar" style="display:none;">
+                  <div class="duet-preview-bar-head">
+                    <span id="duet-preview-label">♪ 正在试听本机声部</span>
+                    <span class="duet-preview-time" id="duet-preview-time">0:00 / 0:00</span>
+                  </div>
+                  <div class="progress-track duet-preview-track" id="duet-preview-track" title="点击进度条可跳转试听位置">
+                    <div class="progress-fill duet-preview-fill" id="duet-preview-fill"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="action-group">
+                <button class="btn btn-sm btn-primary" id="btn-preview-bound">▶ 试听本机声部</button>
+                <button class="btn btn-sm btn-honey" id="btn-play-bound-solo">🎹 仅本机试弹</button>
+                <button class="btn btn-sm" id="btn-swap-parts" title="若工坊已有双声部，互换我方与待推送给好友的声部">⇄ 互换声部</button>
+                <button class="btn btn-sm" id="btn-bind-script">📂 选本地脚本</button>
+              </div>
+            </div>
+
+            <!-- 好友演出席 + 一键推谱 -->
+            <div class="card performer-card layout-card" data-card-id="duet-peer" data-card-title="🤝 好友演出席与推谱">
+              <div class="card-header" style="margin-bottom:4px;">
+                <div class="card-title">🤝 好友演出席 <span class="card-subtitle" id="peer-name-label">（等待连接）</span></div>
+                <span class="tag" id="peer-ready-pill">未就绪</span>
+              </div>
+
+              <div class="performer-box" id="peer-action-box">
+                <div class="performer-score-title" id="peer-action-title">点击上方「测速连接」同步好友状态</div>
+                <div class="meta-pills" id="peer-action-meta"></div>
+              </div>
+
+              <div>
+                <div class="field-label" style="margin-bottom:6px;">✨ 局域网一键推送乐谱（好友端自动绑定，免手动传文件）</div>
+                <div class="action-group">
+                  <button class="btn btn-sm btn-sky" id="btn-push-uke" disabled>📤 推工坊【尤克里里】给好友</button>
+                  <button class="btn btn-sm btn-sky" id="btn-push-flute" disabled>📤 推工坊【笛子】给好友</button>
+                  <button class="btn btn-sm" id="btn-push-bound" disabled>📤 推我方当前乐谱</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. 主同步指挥台 -->
+          <div class="duet-zone layout-dropzone" id="duet-zone-middle" data-zone-page="duet" data-zone-name="middle">
+            <div class="card sync-master-bar layout-card" data-card-id="duet-master" data-card-title="✨ 主同步指挥台">
+              <div class="sync-master-inner">
+                <div class="action-group">
+                  <span style="font-weight:700;">起拍倒计时：</span>
+                  <input class="input" type="number" id="duet-countdown" min="0.5" max="30" step="0.5" value="3" style="width:68px;" />
+                  <span style="color:var(--text-secondary);">秒</span>
+                  <button class="btn btn-sm" data-cd="3">3s</button>
+                  <button class="btn btn-sm" data-cd="5">5s</button>
+                  <label class="checkbox-row" style="margin-left:6px;">
+                    <input type="checkbox" id="chk-duet-dryrun" />
+                    <span>演练模式 (DryRun)</span>
+                  </label>
+                </div>
+
+                <div class="action-group">
+                  <button class="btn btn-primary btn-lg" id="btn-sync-go">✨ 双向同步起拍</button>
+                  <button class="btn btn-danger btn-lg" id="btn-sync-stop">⛔ 双向急停 (F8)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. 快捷聊天与同步日志 -->
+          <div class="duet-bottom-grid layout-dropzone" id="duet-zone-bottom" data-zone-page="duet" data-zone-name="bottom">
+            <div class="card layout-card" data-card-id="duet-chat" data-card-title="💬 合奏小纸条">
+              <div class="card-header" style="margin-bottom:8px;">
+                <div class="card-title">💬 合奏小纸条</div>
+                <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                  <button class="section-chip" data-quick-chat="准备好了！">准备好了</button>
+                  <button class="section-chip" data-quick-chat="我切游戏窗口了">切窗口了</button>
+                  <button class="section-chip" data-quick-chat="再来一遍~">再来一遍</button>
+                  <button class="section-chip" data-quick-chat="稍等我一下">等一下</button>
+                </div>
+              </div>
+              <div class="chat-stream" id="chat-stream">
+                <div class="empty-hint" style="padding:20px;">连上好友后可在此快捷沟通</div>
+              </div>
+              <div style="display:flex; gap:8px; margin-top:8px;">
+                <input class="input" type="text" id="chat-input" placeholder="输入短消息按回车发送给好友..." />
+                <button class="btn btn-primary btn-sm" id="btn-send-chat">发送</button>
+              </div>
+            </div>
+
+            <div class="card layout-card" data-card-id="duet-log" data-card-title="📋 同步与演奏日志">
+              <div class="card-header" style="margin-bottom:8px;">
+                <div class="card-title">📋 同步与演奏日志</div>
+                <button class="btn btn-sm" id="btn-clear-logs">清空</button>
+              </div>
+              <div class="log-stream" id="log-stream"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============== TAB 3: 本地曲库 ============== -->
+      <section class="tab-view" id="view-library">
+        <div class="library-layout">
+          <div class="card">
+            <div class="action-toolbar">
+              <div class="action-group" style="flex:1; min-width:240px;">
+                <input class="input" type="text" id="lib-search" placeholder="搜索曲名、文件名或目录..." style="max-width:340px;" />
+                <button class="btn btn-sm" id="btn-rescan-lib">🔄 刷新扫描</button>
+                <button class="btn btn-sm btn-soft-sage" id="btn-add-lib-dir">📁 添加扫描目录</button>
+              </div>
+              <div id="extra-dirs-list" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">🎼 MIDI 曲谱库 <span class="tag sage" id="lib-midi-count">0</span></div>
+              <span class="card-subtitle">点击即可载入编排工坊进行裁剪、试听与导出</span>
+            </div>
+            <div class="library-grid" id="lib-midi-grid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">🎧 纯音频曲库 <span class="tag honey">实验性</span> <span class="tag sky" id="lib-audio-count">0</span></div>
+              <span class="card-subtitle">独奏/纯钢琴效果较好，多乐器或人声混音可能需工坊微调；最佳还原度仍建议优先使用 MIDI</span>
+            </div>
+            <div class="library-grid" id="lib-audio-grid"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📜 已有 .ps1 演奏脚本 <span class="tag honey" id="lib-script-count">0</span></div>
+              <span class="card-subtitle">支持直接试听、零延迟本机演奏、绑定合奏台或直接推给好友</span>
+            </div>
+            <div class="library-grid" id="lib-script-grid"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ================= 底部仿真星布谷地 7 键圆盘键盘 ================= -->
+    <footer class="instrument-dock">
+      <div class="dock-left">
+        <div class="seg-group" id="seg-dock-inst">
+          <button class="seg-btn active" data-dock="flute">🪈 笛子</button>
+          <button class="seg-btn" data-dock="uke">🎸 尤克里里</button>
+        </div>
+        <div style="font-size:11px; color:var(--text-muted);">点圆盘或按 A S D F J K L 试音</div>
+      </div>
+
+      <div class="medallion-stage" id="medallion-stage">
+        <div class="staff-lines" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <!-- 7 个圆盘由 app.js 渲染 -->
+      </div>
+
+      <div class="dock-right">
+        <div class="dock-transport">
+          <span id="dock-status-text" style="font-size:12px; font-weight:700; color:var(--text-secondary);">就绪</span>
+          <button class="btn btn-sm btn-danger" id="btn-dock-stop" style="display:none;">■ 停止</button>
+        </div>
+        <div class="vol-row">
+          <span>试听音量</span>
+          <input type="range" id="dock-volume" min="0" max="1" step="0.02" value="0.72" />
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ================= 导出 .ps1/.bat 弹窗 ================= -->
+  <div class="modal-backdrop" id="modal-export">
+    <div class="modal-card">
+      <div class="card-header">
+        <div class="card-title">💾 导出自动弹奏脚本 (.ps1 / .bat)</div>
+        <button class="btn btn-sm" id="btn-close-export">✕</button>
+      </div>
+
+      <div class="col-stack" style="gap:10px;">
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label">输出曲名（亦作默认子文件夹名）</label>
+            <input class="input" type="text" id="exp-song-name" />
+          </div>
+          <div>
+            <label class="field-label">文件名后缀（可选，如 精华 / 合奏）</label>
+            <input class="input" type="text" id="exp-suffix" placeholder="留空无后缀" />
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label">目标基础目录</label>
+          <div style="display:flex; gap:8px;">
+            <input class="input" type="text" id="exp-out-dir" placeholder="默认输出到 MIDI 同级目录" />
+            <button class="btn btn-sm" id="btn-pick-exp-dir">选择目录...</button>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:16px; flex-wrap:wrap;">
+          <label class="checkbox-row">
+            <input type="checkbox" id="exp-flat" />
+            <span>不建曲名子文件夹 (--flat)</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="exp-no-bat" />
+            <span>仅导出 .ps1，不生成 .bat (--no-bat)</span>
+          </label>
+        </div>
+
+        <div id="exp-result-box" class="borrow-banner" style="display:none;"></div>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:6px;">
+          <button class="btn" id="btn-open-exp-folder" style="display:none;">📂 打开输出文件夹</button>
+          <button class="btn" id="btn-cancel-export">取消</button>
+          <button class="btn btn-primary" id="btn-confirm-export">确认导出</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 运行诊断日志弹窗 ================= -->
+  <div class="modal-backdrop" id="modal-logs">
+    <div class="modal-card modal-logs-card">
+      <div class="card-header">
+        <div class="card-title">📜 运行诊断日志</div>
+        <button class="btn btn-sm" id="btn-close-logs">✕</button>
+      </div>
+
+      <div class="log-viewer-toolbar">
+        <div class="log-viewer-filters">
+          <select class="select log-filter-select" id="log-filter-source" title="按日志来源筛选">
+            <option value="all">全部来源</option>
+            <option value="frontend">仅前端</option>
+            <option value="backend">仅后端</option>
+          </select>
+          <select class="select log-filter-select" id="log-filter-level" title="按最低日志级别筛选">
+            <option value="ALL">全部级别</option>
+            <option value="INFO">INFO 及以上</option>
+            <option value="WARN">WARN 及以上</option>
+            <option value="ERROR">仅 ERROR</option>
+          </select>
+          <button class="btn btn-sm" id="btn-refresh-logs" type="button">🔄 刷新</button>
+          <button class="btn btn-sm" id="btn-clear-runtime-logs" type="button">🧹 清空视图</button>
+        </div>
+        <div class="log-viewer-actions">
+          <button class="btn btn-sm" id="btn-open-log-dir" type="button">📂 打开日志目录</button>
+          <button class="btn btn-sm btn-primary" id="btn-copy-diag-logs" type="button">📋 复制诊断日志</button>
+        </div>
+      </div>
+
+      <div class="log-file-meta">
+        <span class="mono" id="log-file-path-label">日志文件：加载中...</span>
+        <span class="mono" id="log-count-label">0 条</span>
+      </div>
+
+      <div class="log-viewer-box" id="runtime-log-list"></div>
+    </div>
+  </div>
+
+  <!-- ================= 复制纯按键简谱弹窗 ================= -->
+  <div class="modal-backdrop" id="modal-text-score">
+    <div class="modal-card modal-wide">
+      <div class="card-header">
+        <div class="card-title">📋 复制纯按键简谱（仅复制到剪贴板）</div>
+        <button class="btn btn-sm" id="btn-close-text-score">✕</button>
+      </div>
+
+      <div class="col-stack" style="gap:10px;">
+        <div class="ts-toolbar-row">
+          <div class="seg-group" id="seg-ts-inst">
+            <button class="seg-btn active" data-ts-inst="flute">🪈 笛子</button>
+            <button class="seg-btn" data-ts-inst="uke">🎸 尤克里里</button>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chk-ts-meta" checked />
+            <span>包含曲名与小节号</span>
+          </label>
+        </div>
+
+        <div>
+          <label class="field-label">简谱格式（按小节分行）</label>
+          <div class="seg-group" id="seg-ts-mode" style="width:100%; flex-wrap:wrap;">
+            <button class="seg-btn active" data-ts-mode="keys" style="flex:1;">仅按键</button>
+            <button class="seg-btn" data-ts-mode="tones" id="btn-ts-mode-tones" style="flex:1;">仅音调数字</button>
+            <button class="seg-btn" data-ts-mode="pair" id="btn-ts-mode-pair" style="flex:1;">紧凑配对 A(1)</button>
+            <button class="seg-btn" data-ts-mode="split_bar" style="flex:1;">逐行对照 A / 1</button>
+            <button class="seg-btn" data-ts-mode="split_block" style="flex:1;">上下分段</button>
+          </div>
+        </div>
+
+        <div>
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:5px;">
+            <label class="field-label" style="margin:0;">预览（已同步当前手工微调与跳过音符）</label>
+            <span class="card-subtitle" id="ts-stats-label"></span>
+          </div>
+          <textarea class="text-score-preview" id="text-score-output" readonly spellcheck="false"></textarea>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button class="btn" id="btn-cancel-text-score">关闭</button>
+          <button class="btn btn-primary" id="btn-copy-text-score">📋 一键复制到剪贴板</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 纯音频提取主旋律弹窗（实验性） ================= -->
+  <div class="modal-backdrop" id="modal-audio-extract">
+    <div class="modal-card modal-wide">
+      <div class="card-header">
+        <div class="card-title">🎧 纯音频提取主旋律到时间轴 <span class="tag honey">实验性</span></div>
+        <button class="btn btn-sm" id="btn-close-audio-extract">✕</button>
+      </div>
+
+      <div class="col-stack" style="gap:12px;">
+        <div class="audio-file-banner" id="ae-file-banner">
+          <div class="audio-file-name" id="ae-file-name">未选择音频</div>
+          <div class="audio-file-meta" id="ae-file-meta"></div>
+        </div>
+
+        <div class="audio-exp-notice">
+          🧪 <b>实验性功能</b>：纯音频扒谱受编曲复杂度、混响与伴奏干扰影响较大——单乐器独奏/纯钢琴还原度较高，人声流行/多乐器混音可能需要提取后在工坊微调；追求稳定效果仍建议优先使用 <code>.mid</code> 乐谱。
+        </div>
+
+        <div>
+          <label class="field-label">1. 选择主旋律提取方案</label>
+          <div class="audio-mode-grid" id="ae-mode-grid">
+            <button type="button" class="audio-mode-card active" data-ae-mode="ai" id="ae-card-ai">
+              <div class="audio-mode-head">
+                <span class="audio-mode-title">🧠 方案 B · AI 精准扒谱</span>
+                <span class="tag sage">推荐</span>
+              </div>
+              <div class="audio-mode-desc">Basic Pitch 神经网络，抗伴奏干扰强；同时输出「AI 主旋律」与「AI 完整和声（尤克里里识别和弦）」。</div>
+            </button>
+
+            <button type="button" class="audio-mode-card" data-ae-mode="dsp" id="ae-card-dsp">
+              <div class="audio-mode-head">
+                <span class="audio-mode-title">⚡ 方案 A · DSP 快速纯旋律</span>
+                <span class="tag honey">独奏/清唱</span>
+              </div>
+              <div class="audio-mode-desc">YIN 基频追踪，零多余泛音杂音；适合单乐器独奏、清唱干声或轻柔纯音乐。</div>
+            </button>
+
+            <button type="button" class="audio-mode-card" data-ae-mode="both" id="ae-card-both">
+              <div class="audio-mode-head">
+                <span class="audio-mode-title">🔀 方案 A + B · 同时提取对比</span>
+                <span class="tag sky">3轨可选</span>
+              </div>
+              <div class="audio-mode-desc">一次生成 AI 主旋律 + AI 和声 + DSP 主旋律进入工坊，可在左下角「轨道来源」一键切轨试听对比。</div>
+            </button>
+          </div>
+          <div class="field-hint" id="ae-caps-hint" style="display:none; color:var(--coral); margin-top:6px;"></div>
+        </div>
+
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label">2. 灵敏度（控制碎音过滤）</label>
+            <div class="seg-group" id="seg-ae-sens" style="width:100%;">
+              <button type="button" class="seg-btn" data-ae-sens="clean" style="flex:1;">防碎音</button>
+              <button type="button" class="seg-btn active" data-ae-sens="standard" style="flex:1;">标准</button>
+              <button type="button" class="seg-btn" data-ae-sens="fine" style="flex:1;">精细</button>
+            </div>
+          </div>
+          <div>
+            <label class="field-label">截取时间范围（秒，留空=全曲）</label>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <input class="input" type="number" id="ae-start-sec" min="0" step="1" placeholder="开始 0" />
+              <span style="color:var(--text-muted);">~</span>
+              <input class="input" type="number" id="ae-end-sec" min="0" step="1" placeholder="结束(全曲)" />
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:16px; flex-wrap:wrap;">
+          <label class="checkbox-row">
+            <input type="checkbox" id="chk-ae-quantize" />
+            <span>轻度节拍网格对齐（默认关闭以保留原曲自然节奏，适合鼓点规整曲目）</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chk-ae-save-midi" />
+            <span>同时另存为 .mid 文件到原音频同目录</span>
+          </label>
+        </div>
+
+        <div class="audio-extract-status" id="ae-status-box" style="display:none;"></div>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:2px;">
+          <button type="button" class="btn" id="btn-cancel-audio-extract">取消</button>
+          <button type="button" class="btn btn-primary" id="btn-confirm-audio-extract">✨ 开始提取并载入时间轴</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 通知容器 -->
+  <div class="toast-stack" id="toast-stack"></div>
+
+  <script defer src="js/logger.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/core.js"></script>
+  <script defer src="js/dock.js"></script>
+  <script defer src="js/preview.js"></script>
+  <script defer src="js/roll.js"></script>
+  <script defer src="js/inspector.js"></script>
+  <script defer src="js/text-score.js"></script>
+  <script defer src="js/audio-extract.js"></script>
+  <script defer src="js/workbench.js"></script>
+  <script defer src="js/duet.js"></script>
+  <script defer src="js/library.js"></script>
+  <script defer src="js/logs.js"></script>
+  <script defer src="js/layout.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
