@@ -849,10 +849,11 @@ def _extract_flute_melody_notes(
     timed = []
     for n in notes:
         s, e, p = n[0], n[1], n[2]
+        trk = n[4] if len(n) >= 5 else 0
         vel = n[5] if len(n) >= 6 else 80
         s_ms = tick_to_ms(s, div, tempos)
         e_ms = tick_to_ms(e, div, tempos)
-        timed.append((s_ms, e_ms, p, vel, s))
+        timed.append((s_ms, e_ms, p, vel, s, trk))
     timed.sort(key=lambda x: (x[0], x[2]))
 
     groups = []
@@ -862,14 +863,43 @@ def _extract_flute_melody_notes(
         else:
             groups.append([item[0], [item]])
 
-    # 计算实际单音率 (真单音专轨才直通, 复调右手轨仍须走 DP 内声部剥离)
-    if track_mono_ratio is not None:
-        eff_mono = track_mono_ratio
-    else:
-        eff_mono = sum(1 for _, grp in groups if len(grp) == 1) / max(1, len(groups))
+    # 计算实际单音率 (真单音专轨或严格纯单音互补轨才直通, 复调右手轨与交替伴奏仍走 DP)
+    actual_mono = sum(1 for _, grp in groups if len(grp) == 1) / max(1, len(groups))
+    eff_mono = track_mono_ratio if track_mono_ratio is not None else actual_mono
 
     if is_dedicated_track and eff_mono >= 0.90:
         return [(x[0], x[1], x[2]) for _, grp in groups for x in (max(grp, key=lambda it: it[2]),)]
+
+    ov_cnt = 0
+    max_end = -1.0
+    for s_ms, e_ms, _, _, _, _ in timed:
+        if s_ms < max_end - 35.0:
+            ov_cnt += 1
+        if e_ms > max_end:
+            max_end = e_ms
+    time_ov_rate = ov_cnt / max(1, len(timed))
+    raw_tops = [max(grp, key=lambda it: it[2]) for _, grp in groups]
+    if len(raw_tops) >= 3:
+        zz_cnt = sum(
+            1 for i in range(1, len(raw_tops) - 1)
+            if abs(raw_tops[i][2] - raw_tops[i - 1][2]) >= 10
+            and abs(raw_tops[i + 1][2] - raw_tops[i][2]) >= 10
+            and (raw_tops[i][2] - raw_tops[i - 1][2]) * (raw_tops[i + 1][2] - raw_tops[i][2]) < 0
+        )
+        zz_rate = zz_cnt / (len(raw_tops) - 2)
+    else:
+        zz_rate = 0.0
+    same_trk_pairs = [
+        (raw_tops[i - 1][2], raw_tops[i][2])
+        for i in range(1, len(raw_tops))
+        if raw_tops[i][5] == raw_tops[i - 1][5]
+    ]
+    same_trk_leap12 = (
+        sum(1 for a, b in same_trk_pairs if abs(b - a) >= 12) / len(same_trk_pairs)
+        if same_trk_pairs else 0.0
+    )
+    if actual_mono >= 0.92 and time_ov_rate <= 0.15 and zz_rate <= 0.03 and same_trk_leap12 <= 0.08:
+        return [(x[0], x[1], x[2]) for x in raw_tops]
 
     # 对复调/单轨合并源折叠钢琴琶音滚奏
     groups = _collapse_rolled_chords(groups)
@@ -878,6 +908,7 @@ def _extract_flute_melody_notes(
         return []
 
     group_tops = [max(grp, key=lambda x: (x[2], x[1] - x[0], x[3])) for _, grp in groups]
+    group_lows = [min(x[2] for x in grp) for _, grp in groups]
     top_pitches = sorted(x[2] for x in group_tops)
     p50 = top_pitches[m // 2]
     p75 = top_pitches[min(m - 1, int(m * 0.75))]
@@ -889,45 +920,76 @@ def _extract_flute_melody_notes(
     vel_spread = (max(all_vels) - min(all_vels)) if all_vels else 0
     use_vel = vel_spread >= 10
 
-    # 计算局部天际线最高音 (排除孤立极短 <60ms 装饰尖刺干扰邻近低音基准)
+    # 计算局部天际线最高音 (支持跨乐句下移切换保护, 并排除孤立极短 <60ms 装饰尖刺干扰)
     beat_ms_list = [_beat_ms_at(x[4], tempos) for x in group_tops]
     local_mx = [0] * m
     for i in range(m):
         s_i = groups[i][0]
+        p_i = group_tops[i][2]
+        dur_i0 = group_tops[i][1] - group_tops[i][0]
         win_ms = beat_ms_list[i] * 1.15
-        mx = group_tops[i][2]
+        prev_mx = p_i
+        prev_sust_mx = p_i
         j = i - 1
         while j >= 0 and s_i - groups[j][0] <= win_ms:
             dur_j = group_tops[j][1] - group_tops[j][0]
-            if dur_j >= 55.0 or abs(group_tops[j][2] - mx) <= 7:
-                mx = max(mx, group_tops[j][2])
+            pj = group_tops[j][2]
+            if dur_j >= 55.0 or abs(pj - prev_mx) <= 7:
+                prev_mx = max(prev_mx, pj)
+                if group_tops[j][1] > s_i + 25.0:
+                    prev_sust_mx = max(prev_sust_mx, pj)
             j -= 1
+        next_mx_win = p_i
         j = i + 1
         while j < m and groups[j][0] - s_i <= win_ms:
             dur_j = group_tops[j][1] - group_tops[j][0]
-            if dur_j >= 55.0 or abs(group_tops[j][2] - mx) <= 7:
-                mx = max(mx, group_tops[j][2])
+            pj = group_tops[j][2]
+            if dur_j >= 55.0 or abs(pj - next_mx_win) <= 7:
+                next_mx_win = max(next_mx_win, pj)
             j += 1
-        local_mx[i] = mx
+        orig_mx = max(prev_mx, next_mx_win)
+        if dur_i0 >= 110.0 and prev_mx > next_mx_win and prev_sust_mx - p_i < melody_gap and (next_mx_win - p_i) <= 7:
+            fwd_cnt = 0
+            fwd_mx = p_i
+            fwd_pitches = {p_i}
+            j = i + 1
+            while j < m and groups[j][0] - s_i <= beat_ms_list[i] * 1.5:
+                pj = group_tops[j][2]
+                fwd_mx = max(fwd_mx, pj)
+                if (group_tops[j][1] - group_tops[j][0]) >= 110.0:
+                    fwd_cnt += 1
+                    fwd_pitches.add(pj)
+                j += 1
+            if fwd_cnt >= 2 and len(fwd_pitches) >= 2 and (fwd_mx - p_i) <= 7:
+                local_mx[i] = min(orig_mx, max(prev_sust_mx, next_mx_win))
+            else:
+                local_mx[i] = orig_mx
+        else:
+            local_mx[i] = orig_mx
 
-    # 每组生成 1~2 个候选音 (最高音 + 力度/时值明显更突出的次高音)
+    # 每组生成 1~3 个候选音 (最高音 + 次高音 + 可选同唱名低八度叠音)
     cands = []
     for i, (g_ms, grp) in enumerate(groups):
         # 同音高取最长时值与最大力度合并
         by_p = {}
-        for s_ms, e_ms, p, vel, s_tick in grp:
+        for s_ms, e_ms, p, vel, s_tick, _ in grp:
             prev = by_p.get(p)
             if prev is None or (e_ms - s_ms) > (prev[1] - prev[0]):
                 by_p[p] = (g_ms, e_ms, p, vel, s_tick)
         sorted_p = sorted(by_p.values(), key=lambda x: x[2], reverse=True)
         top0 = sorted_p[0]
-        cand_list = [(top0, True)]
+        dur0 = max(1.0, top0[1] - top0[0])
+        cand_list = [(top0, 'top')]
         if len(sorted_p) >= 2:
             top1 = sorted_p[1]
-            dur0 = max(1.0, top0[1] - top0[0])
             dur1 = max(1.0, top1[1] - top1[0])
             if (top0[2] - top1[2]) <= 7 and ((use_vel and top1[3] >= top0[3] + 12) or dur1 >= dur0 * 1.65):
-                cand_list.append((top1, False))
+                cand_list.append((top1, 'sub'))
+        oct_low = by_p.get(top0[2] - 12)
+        if oct_low is not None and oct_low[2] >= 55:
+            dur_oct = max(1.0, oct_low[1] - oct_low[0])
+            if dur_oct >= dur0 * 0.70 and (not use_vel or oct_low[3] >= top0[3] - 25):
+                cand_list.append((oct_low, 'oct'))
         cands.append(cand_list)
 
     # 预计算每组发射分
@@ -936,9 +998,12 @@ def _extract_flute_melody_notes(
     for i in range(m):
         row = []
         lmx = local_mx[i]
-        for (s_ms, e_ms, p, vel, s_tick), is_top in cands[i]:
+        grp_low = group_lows[i]
+        top_p = group_tops[i][2]
+        for (s_ms, e_ms, p, vel, s_tick), role in cands[i]:
             dur = max(1.0, e_ms - s_ms)
-            sc = 3.6 + (1.6 if is_top else -1.5)
+            role_bonus = 1.6 if role == 'top' else (0.6 if role == 'oct' else -1.5)
+            sc = 3.6 + role_bonus
             if use_vel:
                 z = max(-1.0, min(1.0, (vel - mean_vel) / std_vel))
                 sc += 2.2 * z
@@ -958,14 +1023,16 @@ def _extract_flute_melody_notes(
                 sc += 0.4
 
             # 局部天际线落差 (>= melody_gap 时重罚, 修复 12 半音八度伴奏漏音)
-            drop = lmx - p
+            ref_p = top_p if role == 'oct' else p
+            drop = lmx - ref_p
             if drop >= melody_gap:
                 sc -= 6.8 + 0.8 * (drop - melody_gap)
             elif drop >= max(4, melody_gap - 3):
                 sc -= 2.0
 
-            # 纯低音伴奏过滤 (非高单音专用轨时过滤类似 Summer 左手前奏的低八度琶音)
-            if (not is_dedicated_track or eff_mono < 0.75) and p < 60 and p < (p50 - 8) and p <= (p75 - melody_gap):
+            # 纯低音伴奏过滤 (非独立主旋律轨且非双手宽跨度和弦顶音时过滤低音区纯伴奏)
+            has_wide_bass_under = (role == 'top') and (p - grp_low) >= 15
+            if (not is_dedicated_track) and (not has_wide_bass_under) and role != 'oct' and p < 60 and p < (p50 - 8) and p <= (p75 - melody_gap):
                 sc -= 7.2
                 if p < 55:
                     sc -= 3.2
@@ -997,7 +1064,6 @@ def _extract_flute_melody_notes(
 
             # 选项 2: 从前 W 组内的前驱转移而来
             lo_prev = max(0, i - W)
-            skipped_pen = 0.0
             for prev_i in range(i - 1, lo_prev - 1, -1):
                 for pi, (prev_item, _) in enumerate(cands[prev_i]):
                     prev_dp = dp[prev_i][pi]
@@ -1006,11 +1072,18 @@ def _extract_flute_melody_notes(
                     s_p, e_p, p_p, vel_p, _ = prev_item
                     trans = 0.0
 
-                    # 延音覆盖屏蔽: 主旋律仍在延音时严禁下方伴奏音反客为主
+                    # 延音覆盖屏蔽: 主旋律仍在延音时严禁下方伴奏音反客为主, 同时保护长连奏与高音踏板旋律峰
                     if s_i < e_p - 40.0:
+                        ov_ms = e_p - s_i
+                        is_legato_outlast = (e_i > e_p + 250.0 and dur_i >= ov_ms * 2.5 and (p_p - p_i) <= 9)
                         if p_i <= p_p - 5:
-                            trans -= 8.5
-                        elif p_i <= p_p - 3 and dur_i < (e_p - s_i) * 0.65 and (not use_vel or vel_i <= vel_p + 5):
+                            if is_legato_outlast:
+                                trans -= 1.5
+                            elif p_i >= p75 - 2 and dur_i >= beat_i * 0.75 and (s_i - s_p) >= beat_i * 0.45 and (p_p - p_i) <= 10:
+                                trans -= 2.5
+                            else:
+                                trans -= 8.5
+                        elif p_i <= p_p - 3 and (not is_legato_outlast) and dur_i < ov_ms * 0.65 and (not use_vel or vel_i <= vel_p + 5):
                             trans -= 4.5
 
                     # 音高连续性打分
@@ -1033,14 +1106,19 @@ def _extract_flute_melody_notes(
                     for k in range(prev_i + 1, i):
                         top_k = group_tops[k]
                         dur_k = max(1.0, top_k[1] - top_k[0])
-                        if (
-                            top_k[0] >= e_p - 35.0
-                            and abs(top_k[2] - p_p) <= 6
-                            and (local_mx[k] - top_k[2]) < max(4, melody_gap - 2)
-                            and dur_k >= 110.0
-                            and max(emits[k]) > 1.5
-                        ):
-                            skip_cost += 3.6
+                        best_ek = max(emits[k])
+                        if dur_k >= 110.0 and best_ek > 1.5 and (local_mx[k] - top_k[2]) < max(4, melody_gap - 2):
+                            if top_k[0] >= e_p - 35.0 and abs(top_k[2] - p_p) <= 6:
+                                skip_cost += 3.6
+                            elif (
+                                top_k[2] > p_p
+                                and (local_mx[k] - top_k[2]) <= 2
+                                and (
+                                    ((top_k[2] - p_p) <= 12 and best_ek >= 3.5)
+                                    or (top_k[0] >= e_p - 35.0 and dur_k >= 180.0 and best_ek >= 5.0)
+                                )
+                            ):
+                                skip_cost += 4.2 if (top_k[2] - p_p) <= 12 else 6.0
 
                     cand_sc = prev_dp + trans - skip_cost + emit_i
                     if cand_sc > best_sc:
