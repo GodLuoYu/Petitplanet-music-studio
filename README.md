@@ -8,6 +8,16 @@
   面向《星布谷地》游戏内 7 键乐器（笛子 / 尤克里里）的桌面编排与自动演奏工具，集成 <b>MIDI 智能编排、可视化时间轴微调、Web Audio 实时试听、零落地自动演奏</b> 与 <b>双人局域网 / ZeroTier 同步合奏</b>。
 </p>
 
+## 界面预览
+
+**编排工坊**：MIDI 智能编排、小节裁剪条、双声部 Piano-Roll 逐音微调与 7 键仿真圆盘
+
+![编排工坊界面](src/workbench.png)
+
+| 双人合奏（局域网 / ZeroTier 同步推谱与起拍） | 本地曲库（MIDI / 纯音频 / 演奏脚本管理） |
+| :---: | :---: |
+| ![双人合奏界面](src/duet.png) | ![本地曲库界面](src/library.png) |
+
 ## 核心功能
 
 - **MIDI 智能编排**：自动识别原调与主旋律轨，支持自动借调降低单八度折返，同时生成笛子旋律（单音 / 复调）与尤克里里顺阶和弦扫弦（`pop` / `change` / `half` / `beat`）。
@@ -74,6 +84,7 @@ python midi2game.py "曲名.mid" 曲名 --duet --uke-style change
 ├── web/                          # 前端页面、样式与 web/js/ 模块脚本
 ├── docs/                         # 乐器按键与乐理参考说明
 ├── models/                       # 实验性纯音频扒谱所用轻量 ONNX 模型
+├── src/                          # README 界面预览截图
 ├── 启动星布谷地乐坊.bat           # 管理员权限启动入口
 ├── 启动星布谷地乐坊_普通权限.bat   # 普通权限启动入口
 └── build_exe.bat / *.spec        # PyInstaller 打包脚本
