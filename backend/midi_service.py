@@ -1087,7 +1087,7 @@ class MidiService:
         tonic = m2g.parse_tonic(tonic_raw) if manual_tonic else m2g.detect_tonic(all_notes, key_sigs=info.get('key_sigs'))
 
         auto_fit = bool(params.get('auto_fit', False))
-        auto_modulate = bool(params.get('auto_modulate', True))
+        auto_modulate = bool(params.get('auto_modulate', False))
         poly = bool(params.get('poly', False))
         max_poly = max(1, min(7, _safe_int(params.get('max_poly'), 4)))
         melody_gap = max(1, min(36, _safe_int(params.get('melody_gap'), 12)))

@@ -118,7 +118,7 @@
       : '';
 
     const modExtraHtml = (a.modulations && a.modulations.length > 1)
-      ? `<span class="tag sky" title="检测到全曲存在明显转调段落，默认已开启自动跟随转调">含转调 ${escapeHtml(a.modulations.map((m) => m.tonic_name).join('→'))}</span>`
+      ? `<span class="tag sky" title="检测到全曲存在明显转调段落，可按需勾选「自动跟随转调」分段跟踪主音">含转调 ${escapeHtml(a.modulations.map((m) => m.tonic_name).join('→'))}</span>`
       : '';
 
     $('song-meta-pills').innerHTML = `
@@ -467,7 +467,7 @@
       uke_channel: $('select-uke-channel').value,
       tonic: $('select-tonic').value,
       auto_fit: $('chk-auto-fit').checked,
-      auto_modulate: $('chk-auto-modulate') ? $('chk-auto-modulate').checked : true,
+      auto_modulate: $('chk-auto-modulate') ? $('chk-auto-modulate').checked : false,
       poly: state.poly,
       max_poly: Number($('input-max-poly').value) || 4,
       melody_gap: Number($('input-melody-gap').value) || 12,
