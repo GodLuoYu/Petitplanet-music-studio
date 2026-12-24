@@ -1,0 +1,91 @@
+name: Build and Release Windows App
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Prepare release metadata
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $env:GITHUB_REF_NAME
+          } else {
+            "dev-$($env:GITHUB_SHA.Substring(0, 7))"
+          }
+          New-Item -ItemType Directory -Force -Path "release" | Out-Null
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build folder package (Admin UAC)
+        shell: pwsh
+        env:
+          BUILD_ONEFILE: '0'
+          BUILD_UAC_ADMIN: '1'
+        run: |
+          pyinstaller --noconfirm --clean starvalley_music.spec
+          $zipPath = "release\StarValleyMusicStudio-$($env:RELEASE_TAG)-win64-admin.zip"
+          Compress-Archive -Path "dist\星布谷地乐坊" -DestinationPath $zipPath -Force
+
+      - name: Build folder package (Standard / No UAC)
+        shell: pwsh
+        env:
+          BUILD_ONEFILE: '0'
+          BUILD_UAC_ADMIN: '0'
+        run: |
+          if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
+          if (Test-Path "dist") { Remove-Item -Recurse -Force "dist" }
+          pyinstaller --noconfirm --clean starvalley_music.spec
+          $zipPath = "release\StarValleyMusicStudio-$($env:RELEASE_TAG)-win64-no-uac.zip"
+          Compress-Archive -Path "dist\星布谷地乐坊" -DestinationPath $zipPath -Force
+
+      - name: Generate SHA256 checksums
+        shell: pwsh
+        run: |
+          $lines = Get-ChildItem -Path "release\*.zip" | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash
+            "$hash  $($_.Name)"
+          }
+          $lines | Out-File -FilePath "release\SHA256SUMS.txt" -Encoding ascii
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: StarValleyMusicStudio-${{ env.RELEASE_TAG }}-win64
+          path: release/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            ### 安装包说明
+
+            - **`StarValleyMusicStudio-${{ env.RELEASE_TAG }}-win64-admin.zip`**（单目录 · 默认管理员权限）：推荐用于游戏内自动演奏，避免因权限隔离导致按键无法发送到游戏窗口。
+            - **`StarValleyMusicStudio-${{ env.RELEASE_TAG }}-win64-no-uac.zip`**（单目录 · 普通权限 / 无 UAC 弹窗）：适合编排、试听与导出脚本使用。
+            - **`SHA256SUMS.txt`**：压缩包 SHA-256 校验值。
+
+            > 解压后运行文件夹内的 `星布谷地乐坊.exe` 即可使用。默认安装包不含本地游戏原声采样（`web/samples/*.ogg`），试听时会自动回退至内置合成音。
+          files: release/*
